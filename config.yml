@@ -1,0 +1,7 @@
+# ABOUTME: Application configuration validated during the pre_build phase.
+# ABOUTME: Demonstrates YAML config validation in the buildspec.
+app:
+  name: demo-020-100
+  environment: demo
+  log_level: INFO
+  region: us-east-1

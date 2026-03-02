@@ -1,0 +1,98 @@
+# ABOUTME: Advanced CodeBuild buildspec for Demo 020-100 sample application.
+# ABOUTME: Demonstrates all four phases, env var types, reports, artifacts, and caching.
+version: 0.2
+
+env:
+  shell: bash
+  variables:
+    BUILD_ENVIRONMENT: "demo"
+    PYTHONPATH: "./src"
+    ENABLE_COVERAGE: "true"
+  parameter-store:
+    NOTIFICATION_TOPIC: "/devops-course/devops-020-100/notification-topic"
+    BUILD_ENV_CONFIG: "/devops-course/devops-020-100/build-environment"
+  secrets-manager:
+    DOCKER_USERNAME: "devops-020-100/docker-hub:username"
+    DOCKER_PASSWORD: "devops-020-100/docker-hub:password"
+  exported-variables:
+    - BUILD_ENVIRONMENT
+    - CODEBUILD_BUILD_NUMBER
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.11
+      nodejs: 18
+    commands:
+      - echo "=== INSTALL PHASE ==="
+      - echo "Installing build dependencies..."
+      - pip install --upgrade pip
+      - pip install -r requirements.txt
+    finally:
+      - echo "Install phase complete"
+
+  pre_build:
+    on-failure: CONTINUE
+    commands:
+      - echo "=== PRE_BUILD PHASE ==="
+      - echo "Running code quality checks..."
+      - flake8 src/ --count --select=E9,F63,F7,F82 --show-source
+      - echo "Validating configuration..."
+      - python -c "import yaml; yaml.safe_load(open('config.yml'))"
+      - 'echo "Environment: $BUILD_ENVIRONMENT"'
+      - 'echo "Notification Topic: $NOTIFICATION_TOPIC"'
+      - echo "Pre-build validation complete"
+
+  build:
+    commands:
+      - echo "=== BUILD PHASE ==="
+      - 'echo "Build number: $CODEBUILD_BUILD_NUMBER"'
+      - 'echo "Commit: $CODEBUILD_RESOLVED_SOURCE_VERSION"'
+      - echo "Build started on $(date)"
+      - mkdir -p dist reports
+      - pytest tests/ --cov=src --cov-report=xml --junitxml=test-results.xml
+      - python setup.py sdist bdist_wheel
+      - echo "Build completed on $(date)"
+
+  post_build:
+    commands:
+      - echo "=== POST_BUILD PHASE ==="
+      - 'echo "Build status: $CODEBUILD_BUILD_SUCCEEDING"'
+      - |
+        if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then
+          echo "Build successful - preparing artifacts"
+        else
+          echo "Build failed - check logs for errors"
+        fi
+      - |
+        echo "{\"build\": \"$CODEBUILD_BUILD_NUMBER\", \"commit\": \"$CODEBUILD_RESOLVED_SOURCE_VERSION\"}" > metadata.json
+
+reports:
+  pytest-reports:
+    files:
+      - "test-results.xml"
+    file-format: JUNITXML
+  coverage-reports:
+    files:
+      - "coverage.xml"
+    file-format: COBERTURAXML
+
+artifacts:
+  files:
+    - "dist/**/*"
+    - "metadata.json"
+  name: "myapp-${CODEBUILD_BUILD_NUMBER}"
+  discard-paths: no
+  base-directory: "."
+  secondary-artifacts:
+    test-reports:
+      files:
+        - "test-results.xml"
+        - "coverage.xml"
+        - "htmlcov/**/*"
+      name: "test-reports"
+
+cache:
+  paths:
+    - "/root/.cache/pip/**/*"
+    - "node_modules/**/*"
